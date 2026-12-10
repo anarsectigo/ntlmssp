@@ -266,7 +266,7 @@ func (c *Client) Do(req *http.Request) (resp *http.Response, err error) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		if withheld {
 			_ = emptyAndCloseBody(resp.Body)
-			return nil, ErrNoAuthChallenge
+			return nil, noAuthChallenge(req)
 		}
 		// Potentially unseal and check signature
 		if err := c.unwrap(resp); err != nil {
@@ -333,7 +333,7 @@ func (c *Client) Do(req *http.Request) (resp *http.Response, err error) {
 	}
 	if withheld && resp.StatusCode != http.StatusUnauthorized {
 		_ = emptyAndCloseBody(resp.Body)
-		return nil, ErrNoAuthChallenge
+		return nil, noAuthChallenge(req)
 	}
 	if c.ntlm.Complete() && c.encryption {
 		if err := c.unwrap(resp); err != nil {
@@ -341,6 +341,10 @@ func (c *Client) Do(req *http.Request) (resp *http.Response, err error) {
 		}
 	}
 	return resp, nil
+}
+
+func noAuthChallenge(req *http.Request) error {
+	return fmt.Errorf("%w: %s did not ask for NTLM/Negotiate; check the WinRM listener auth settings (Negotiate on)", ErrNoAuthChallenge, req.URL.Host)
 }
 
 // setLegBody: with encryption on, legs before the session key go out empty.

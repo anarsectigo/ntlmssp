@@ -146,6 +146,9 @@ func TestDoRefusesReplyWithoutChallenge(t *testing.T) {
 	if !errors.Is(err, ErrNoAuthChallenge) {
 		t.Fatalf("err = %v, want ErrNoAuthChallenge", err)
 	}
+	if !strings.Contains(err.Error(), strings.TrimPrefix(url, "http://")) {
+		t.Errorf("err %q does not name the host", err)
+	}
 	if len(srv.legs) != 1 || len(srv.legs[0].body) != 0 {
 		t.Fatalf("server saw %+v, want one empty leg", srv.legs)
 	}

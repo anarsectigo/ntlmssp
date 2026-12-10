@@ -30,7 +30,7 @@ HTTP Client (http/)
 
 Client — wraps *http.Client + *ntlmssp.Client:
 - NewClient(httpClient, ntlmClient, options...) — nil httpClient → cleanhttp.DefaultClient()
-- Do(req) — handles full NTLM auth dance; body present on all three legs
+- Do(req) — handles full NTLM auth dance; with Encryption(true) the body goes only on the sealed leg
 - RoundTrip(req) — implements http.RoundTripper
 - Options: Encryption(bool), SendCBT(bool), Logger(logr.Logger)
 

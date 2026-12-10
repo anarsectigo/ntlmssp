@@ -31,6 +31,9 @@ var (
 	// but which could not be unsealed or verified. The request MUST NOT be resent:
 	// the server has already executed it.
 	ErrResponseUnwrap = errors.New("ntlmssp: cannot unwrap response")
+
+	// ErrNoAuthChallenge: the server answered an empty handshake leg instead of asking for auth.
+	ErrNoAuthChallenge = errors.New("ntlmssp: server answered before authentication completed")
 )
 
 type Client struct {
@@ -254,12 +257,17 @@ func (c *Client) Do(req *http.Request) (resp *http.Response, err error) {
 		req.ContentLength = int64(len(savedBody))
 		req.Header.Set(contentTypeHeader, originalContentType)
 	}
+	withheld := c.setLegBody(req, savedBody)
 	resp, err = c.http.Do(req)
 	if err != nil {
 		return nil, err
 	}
 
 	if resp.StatusCode != http.StatusUnauthorized {
+		if withheld {
+			_ = emptyAndCloseBody(resp.Body)
+			return nil, ErrNoAuthChallenge
+		}
 		// Potentially unseal and check signature
 		if err := c.unwrap(resp); err != nil {
 			return nil, err
@@ -307,9 +315,7 @@ func (c *Client) Do(req *http.Request) (resp *http.Response, err error) {
 
 		c.logger.Info("request", req)
 
-		//- Send with nil body
-		req.Body = io.NopCloser(bytes.NewReader(savedBody))
-		req.ContentLength = int64(len(savedBody))
+		withheld = c.setLegBody(req, savedBody)
 		if c.ntlm.Complete() && c.encryption {
 			if err := c.wrap(req); err != nil {
 				return nil, err
@@ -325,12 +331,28 @@ func (c *Client) Do(req *http.Request) (resp *http.Response, err error) {
 			break
 		}
 	}
+	if withheld && resp.StatusCode != http.StatusUnauthorized {
+		_ = emptyAndCloseBody(resp.Body)
+		return nil, ErrNoAuthChallenge
+	}
 	if c.ntlm.Complete() && c.encryption {
 		if err := c.unwrap(resp); err != nil {
 			return nil, err
 		}
 	}
 	return resp, nil
+}
+
+// setLegBody: with encryption on, legs before the session key go out empty.
+func (c *Client) setLegBody(req *http.Request, saved []byte) bool {
+	if c.encryption && !c.ntlm.Complete() && len(saved) > 0 {
+		req.Body = http.NoBody
+		req.ContentLength = 0
+		return true
+	}
+	req.Body = io.NopCloser(bytes.NewReader(saved))
+	req.ContentLength = int64(len(saved))
+	return false
 }
 
 // acquire takes the per-client gate, giving up if the context is done first. Callers

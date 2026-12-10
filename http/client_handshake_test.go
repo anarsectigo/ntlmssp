@@ -45,6 +45,7 @@ type handshakeServer struct {
 	legs []leg
 
 	answerFirstLeg bool // reply 200 to the unauthenticated leg
+	redirect       bool // answer every request to / with a 307 to /wsman
 }
 
 func (s *handshakeServer) handler(w http.ResponseWriter, r *http.Request) {
@@ -54,6 +55,11 @@ func (s *handshakeServer) handler(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.legs = append(s.legs, leg{auth: auth, contentType: r.Header.Get(contentTypeHeader), body: body})
 	s.mu.Unlock()
+
+	if s.redirect && r.URL.Path == "/" {
+		http.Redirect(w, r, "/wsman", http.StatusTemporaryRedirect)
+		return
+	}
 
 	switch {
 	case auth == "":
@@ -151,6 +157,25 @@ func TestDoRefusesReplyWithoutChallenge(t *testing.T) {
 	}
 	if len(srv.legs) != 1 || len(srv.legs[0].body) != 0 {
 		t.Fatalf("server saw %+v, want one empty leg", srv.legs)
+	}
+}
+
+// A redirect must resend the empty or sealed bytes, never the caller's body.
+func TestDoRedirectDoesNotReplayClearBody(t *testing.T) {
+	srv := &handshakeServer{redirect: true}
+	c, url := newHandshakeClient(t, srv, true)
+
+	resp, err := postSecret(t, c, url)
+	if err == nil {
+		resp.Body.Close()
+	}
+	if len(srv.legs) < 2 {
+		t.Fatalf("legs = %d, want the redirects followed", len(srv.legs))
+	}
+	for i, l := range srv.legs {
+		if bytes.Contains(l.body, []byte("hunter2")) {
+			t.Errorf("request %d carried the secret in clear", i+1)
+		}
 	}
 }
 

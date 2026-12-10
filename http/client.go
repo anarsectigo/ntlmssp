@@ -158,8 +158,7 @@ func (c *Client) wrap(req *http.Request) error {
 			return err
 		}
 
-		req.Body = io.NopCloser(bytes.NewBuffer(body))
-		req.ContentLength = int64(len(body))
+		setBody(req, body)
 		req.Header.Set(contentTypeHeader, newContentType)
 	}
 
@@ -350,13 +349,23 @@ func noAuthChallenge(req *http.Request) error {
 // setLegBody: with encryption on, legs before the session key go out empty.
 func (c *Client) setLegBody(req *http.Request, saved []byte) bool {
 	if c.encryption && !c.ntlm.Complete() && len(saved) > 0 {
-		req.Body = http.NoBody
-		req.ContentLength = 0
+		setBody(req, nil)
 		return true
 	}
-	req.Body = io.NopCloser(bytes.NewReader(saved))
-	req.ContentLength = int64(len(saved))
+	setBody(req, saved)
 	return false
+}
+
+// setBody keeps GetBody in step with Body, so a redirect resends these bytes, not the caller's.
+func setBody(req *http.Request, b []byte) {
+	req.ContentLength = int64(len(b))
+	req.GetBody = func() (io.ReadCloser, error) {
+		if len(b) == 0 {
+			return http.NoBody, nil
+		}
+		return io.NopCloser(bytes.NewReader(b)), nil
+	}
+	req.Body, _ = req.GetBody()
 }
 
 // acquire takes the per-client gate, giving up if the context is done first. Callers
